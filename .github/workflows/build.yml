@@ -40,10 +40,50 @@ jobs:
           path: CapsLockPreview.exe
           if-no-files-found: error
 
+  # Really presses Caps Lock on Windows 11 and checks the icon and the toast.
+  test:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025]      # windows-2025 has the Windows 11 desktop on a normal (x64) processor
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: CapsLockPreview
+
+      # This machine starts with Windows' privacy page over the whole screen, and then the Start menu.
+      - name: Get to the desktop
+        if: matrix.os == 'windows-11-arm'
+        shell: powershell
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
+          [void](New-Item $key -Force)
+          Set-ItemProperty $key DisablePrivacyExperience 1 -Type DWord
+          Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+          Stop-Process -Name explorer -Force      # Windows starts it again
+          Start-Sleep 8
+          (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')
+          Start-Sleep 1
+
+      - name: Test
+        shell: powershell
+        run: .\test.ps1 -Pictures pictures
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: pictures
+          if-no-files-found: ignore
+
   # A version tag (for example v1.0.1) gets a draft release with the exe. Publishing the draft stays manual.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, test]
     runs-on: ubuntu-latest
     permissions:
       contents: write       # create the draft release

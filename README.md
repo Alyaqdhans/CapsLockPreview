@@ -28,12 +28,12 @@ Many keyboards have no Caps Lock light, so you only find out from what you've ju
 - **Works in every window**, including the ones of apps that run as administrator, without running as administrator itself.
 - **Follows Windows:** your accent color, dark or light mode, display scaling, and language (English or Arabic).
 - **Doesn't read what you type:** there is no keyboard hook, and it never asks Windows which key was pressed.
-- **Light:** it sleeps until a key is pressed, and uses less than 10 MB of memory.
+- **Light:** it sleeps until a key is pressed, and uses about 10 MB of memory.
 - **One 37 KB exe:** no installer, no files written. Settings are kept in the registry.
 
 ## Requirements
 
-Windows 10 or 11. There is nothing else to install.
+Windows 10 or 11 (tested on Windows 10 22H2 and Windows 11 25H2). There is nothing else to install.
 
 ## Download and run
 
@@ -57,7 +57,7 @@ Right-click the tray icon:
 
 ## Good to know
 
-- **The toast isn't always in the same place.** It normally appears at the bottom, in the middle. Windows keeps a few of its own windows above every app, such as Task Manager with "Always on top" and the Start menu. If one of them covers that place, the toast appears next to the clock instead.
+- **The toast can appear somewhere else.** Its usual place is at the bottom, in the middle. Windows keeps a few of its own windows above every app, such as the Start menu, and Task Manager with "Always on top". If one of them is in the way, the toast appears where you can see it, for example next to the clock.
 - **Two popups?** Some laptops come with software that shows its own Caps Lock popup. Turn that one off, or untick **Show toast on switch** and keep the icon.
 
 ## Uninstall
@@ -95,7 +95,7 @@ gh attestation verify CapsLockPreview.exe --repo Alyaqdhans/CapsLockPreview
 | `app.manifest` | Windows 10 and 11 compatibility, DPI awareness, visual styles |
 | `make-images.ps1` | Draws `CapsLockPreview.ico` and the pictures of the icon and the toast |
 | `test.ps1` | Presses Caps Lock and checks the icon and the toast |
-| `.github/workflows/build.yml` | Builds the exe on GitHub for every change, and attaches it to a draft release for each version tag |
+| `.github/workflows/build.yml` | Builds the exe on GitHub and tests it on Windows 11 for every change, and attaches it to a draft release for each version tag |
 
 ## License
 

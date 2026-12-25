@@ -21,6 +21,8 @@ public static class Win
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] static extern short GetKeyState(int vk);
     [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref ICONID id, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -31,6 +33,7 @@ public static class Win
     public static bool CapsLock { get { return (GetKeyState(0x14) & 1) != 0; } }
     public static void Press(byte key) { keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, 2, UIntPtr.Zero); }
     public static void PressCapsLock() { keybd_event(0x14, 0x3A, 0, UIntPtr.Zero); keybd_event(0x14, 0x3A, 2, UIntPtr.Zero); }
+    public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
     public static string Title(IntPtr w) { var s = new StringBuilder(200); GetWindowTextW(w, s, 200); return s.ToString(); }
     public static bool HasTrayIcon(IntPtr w)
     {
@@ -115,6 +118,15 @@ function Save-Picture([string]$name, $area) {
     $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size); $g.Dispose()
     $bmp.Save((Join-Path $Pictures "$name.png")); $bmp.Dispose()
 }
+# Windows lets a program take the focus only in some cases, such as after the Alt key or a click on its window.
+function Set-Focus {
+    foreach ($first in { }, { [Win]::Press(0x12) }, { [Win]::Click($form.Left + 20, $form.Top + 20) }) {
+        & $first
+        $form.Activate(); [void][Win]::SetForegroundWindow($form.Handle)
+        if (Wait-For { [Win]::GetForegroundWindow() -eq $form.Handle } 700) { return }
+    }
+    throw 'The test window could not get the focus.'
+}
 # Presses Caps Lock and checks that the right toast comes and goes without taking the focus.
 function Test-Switch([string]$name) {
     $free = Test-PlaceFree
@@ -146,11 +158,7 @@ $form = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = 'None'; Sta
 $form.Bounds = New-Object Drawing.Rectangle ($screen.Left + $screen.Width / 2 - 260), ($screen.Bottom - 220), 520, 220
 $light = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize').SystemUsesLightTheme
 $background = if ($light) { [Drawing.Color]::FromArgb(0xFB, 0xFB, 0xFB) } else { [Drawing.Color]::FromArgb(0x2B, 0x2B, 0x2B) }
-$form.Show(); $form.Activate()
-if (-not [Win]::SetForegroundWindow($form.Handle)) {       # Windows allows it after the Alt key
-    [Win]::Press(0x12); [void][Win]::SetForegroundWindow($form.Handle)
-}
-if (-not (Wait-For { [Win]::GetForegroundWindow() -eq $form.Handle })) { throw 'The test window could not get the focus.' }
+$form.Show(); Set-Focus
 
 $app = $null
 try {
@@ -175,9 +183,11 @@ try {
         $r = Get-Place
         Check "Start menu open: nothing is in front of it (at $($r.left),$($r.top))" (Test-InFront)
         Save-Picture 'start-menu' ([Windows.Forms.Screen]::PrimaryScreen.Bounds)
-        [Win]::Press(0x1B)
-        [void](Wait-For { [Win]::GetForegroundWindow() -eq $form.Handle } 2000)
-        [void][Win]::SetForegroundWindow($form.Handle)
+        foreach ($try in 1..5) {                               # it can miss the first Esc on a slow PC
+            [Win]::Press(0x1B)
+            if (Wait-For { [Win]::GetForegroundWindow() -eq $form.Handle } 1000) { break }
+        }
+        Set-Focus
         [void](Wait-For { -not [Win]::IsWindowVisible((Get-App)) })
     }
     else { '  skip  Start menu: it did not open here' }

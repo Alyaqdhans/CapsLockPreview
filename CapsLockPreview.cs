@@ -552,33 +552,46 @@ static unsafe class Toast
 
     // Windows keeps a few windows of its own above every app: Task Manager with "Always on top", and the Start menu
     // and search, which open in the middle on Windows 11. If one is in the way, the toast goes next to the clock,
-    // or else to the top or the other side.
+    // or else to the other side, or to the same places at the top: the first that is free, or the least covered one.
     static Native.POINT FreeSpot(Native.RECT work, float scale)
     {
-        int side = (int)(8 * scale), bottom = work.bottom - picture.Height - (int)(28 * scale);
-        int center = (work.left + work.right - picture.Width) / 2;
-        var clock = new Native.POINT { x = App.Arabic ? work.left + side : work.right - picture.Width - side, y = bottom };
-        var spot = new Native.POINT { x = center, y = bottom };
-        if (IsCovered(spot)) spot = clock;
-        if (IsCovered(spot)) spot = new Native.POINT { x = center, y = work.top + side };
-        if (IsCovered(spot)) spot = new Native.POINT { x = work.left + work.right - picture.Width - clock.x, y = bottom };
-        return IsCovered(spot) ? clock : spot;
+        int side = (int)(8 * scale), left = work.left + side, right = work.right - picture.Width - side;
+        int middle = (left + right) / 2, clock = App.Arabic ? left : right, other = left + right - clock;
+        int top = work.top + side, bottom = work.bottom - picture.Height - (int)(28 * scale);
+        var best = new Native.POINT();
+        for (int i = 0, least = int.MaxValue; i < 6 && least > 0; i++)
+        {
+            var spot = new Native.POINT { x = i % 3 == 0 ? middle : i % 3 == 1 ? clock : other, y = i < 3 ? bottom : top };
+            int covered = Covered(spot);
+            if (covered >= least) continue;
+            least = covered;
+            best = spot;
+        }
+        return best;
     }
 
-    // Looks through the windows that are above the toast even though it was just brought to the front.
-    static bool IsCovered(Native.POINT spot)
+    // In how many of nine points another window would be in front of the toast, even though it was just brought to the
+    // front. Clicks go through the toast, so this looks for the window that a click would reach, which is normally
+    // somewhere behind the toast. (Going through the windows in front instead would miss the Start menu, as Windows
+    // leaves it out of the list.)
+    static int Covered(Native.POINT spot)
     {
-        IntPtr above = window;
-        for (int i = 0; i < 1000 && (above = Native.GetWindow(above, Native.GW_HWNDPREV)) != IntPtr.Zero; i++)
+        int covered = 0;
+        IntPtr behind = IntPtr.Zero, inFront = IntPtr.Zero;
+        for (int i = 0; i < 9; i++)
         {
-            Native.RECT r;
-            int hidden;
-            if (Native.IsWindowVisible(above) && Native.GetWindowRect(above, out r)
-                && r.left < spot.x + picture.Width && r.right > spot.x && r.top < spot.y + picture.Height && r.bottom > spot.y
-                && (Native.GetWindowLongW(above, Native.GWL_EXSTYLE) & Native.WS_EX_TRANSPARENT) == 0
-                && (Native.DwmGetWindowAttribute(above, Native.DWMWA_CLOAKED, out hidden, sizeof(int)) != 0 || hidden == 0)) return true;
+            var point = new Native.POINT { x = spot.x + picture.Width * (1 + i % 3 * 4) / 10, y = spot.y + picture.Height * (1 + i / 3) / 4 };
+            IntPtr hit = Native.GetAncestor(Native.WindowFromPoint(point), Native.GA_ROOT), next = window;
+            if (hit == IntPtr.Zero || hit == behind) continue;
+            if (hit != inFront)
+            {
+                for (int n = 0; n < 5000 && next != IntPtr.Zero && next != hit; n++) next = Native.GetWindow(next, Native.GW_HWNDNEXT);
+                if (next == hit) { behind = hit; continue; }
+                inFront = hit;
+            }
+            covered++;
         }
-        return false;
+        return covered;
     }
 
     // The "Show animations in Windows" setting.
@@ -792,9 +805,9 @@ static unsafe class Native
     public const uint WM_DESTROY = 0x2, WM_SETTINGCHANGE = 0x1A, WM_DISPLAYCHANGE = 0x7E, WM_INPUT = 0xFF, WM_TIMER = 0x113, WM_DPICHANGED = 0x2E0, WM_DWMCOLORIZATIONCOLORCHANGED = 0x320, WM_APP = 0x8000;
     public const int WM_CONTEXTMENU = 0x7B, NIN_SELECT = 0x400, NIN_KEYSELECT = 0x401;
     public const uint WS_POPUP = 0x80000000, WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000;
-    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, GW_HWNDPREV = 3, DWMWA_CLOAKED = 14;
+    public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, GW_HWNDNEXT = 2, GA_ROOT = 2;
     public static readonly IntPtr HWND_TOPMOST = (IntPtr)(-1);
-    public const int SW_HIDE = 0, SW_SHOWNOACTIVATE = 4, GWL_EXSTYLE = -20, VK_CAPITAL = 0x14, SM_CXSMICON = 49, TokenIntegrityLevel = 25, ERROR_ALREADY_EXISTS = 183;
+    public const int SW_HIDE = 0, SW_SHOWNOACTIVATE = 4, VK_CAPITAL = 0x14, SM_CXSMICON = 49, TokenIntegrityLevel = 25, ERROR_ALREADY_EXISTS = 183;
     public const uint RIDEV_INPUTSINK = 0x100, EVENT_SYSTEM_FOREGROUND = 3, WINEVENT_OUTOFCONTEXT = 0, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, TOKEN_QUERY = 8;
     public const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4, NOTIFYICON_VERSION_4 = 4;
     public const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10, NIF_SHOWTIP = 0x80;
@@ -856,9 +869,8 @@ static unsafe class Native
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint relation);
-    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT box);
-    [DllImport("user32.dll", ExactSpelling = true)] public static extern uint GetWindowLongW(IntPtr window, int index);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint relation);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
     [DllImport("user32.dll")] public static extern IntPtr SetTimer(IntPtr window, IntPtr id, uint milliseconds, IntPtr callback);
     [DllImport("user32.dll")] public static extern bool KillTimer(IntPtr window, IntPtr id);
     [DllImport("user32.dll")] public static extern short GetKeyState(int key);
@@ -891,7 +903,6 @@ static unsafe class Native
     [DllImport("gdi32.dll")] public static extern bool GdiFlush();
 
     [DllImport("shell32.dll", ExactSpelling = true)] public static extern bool Shell_NotifyIconW(uint message, NOTIFYICONDATA* data);
-    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out int value, int size);
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
     [DllImport("uxtheme.dll", EntryPoint = "#135")] public static extern int SetPreferredAppMode(int mode);
     [DllImport("uxtheme.dll", EntryPoint = "#136")] public static extern void FlushMenuThemes();
