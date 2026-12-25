@@ -142,7 +142,9 @@ function Test-Switch([string]$name) {
     Check "${name}: nothing is in front of it" (Test-InFront)
     $middle = New-Object Win+POINT; $middle.x = ($r.left + $r.right) / 2; $middle.y = ($r.top + $r.bottom) / 2
     Check "${name}: clicks go through it" ([Win]::WindowFromPoint($middle) -ne (Get-App))
-    Check "${name}: the focus stayed where it was" ([Win]::GetForegroundWindow() -eq $form.Handle)
+    $focused = [Win]::GetForegroundWindow()
+    Check "${name}: it did not take the focus" ($focused -ne (Get-App))
+    if ($focused -ne $form.Handle) { "  note  ${name}: another program took the focus: '$([Win]::Title($focused))'"; Set-Focus }
     Save-Picture "$name-$((Get-Expected) -replace ' ', '-')".ToLower() $form.Bounds
     Check "${name}: it goes away" (Wait-For { -not [Win]::IsWindowVisible((Get-App)) } 3000)
 }
