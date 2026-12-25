@@ -1,0 +1,82 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      sha256: ${{ steps.info.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build with the C# compiler included in Windows
+        shell: cmd
+        run: build.cmd
+
+      - name: Version and SHA-256
+        id: info
+        shell: pwsh
+        run: |
+          $exe = Get-Item CapsLockPreview.exe
+          $version = $exe.VersionInfo.FileVersion
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "**CapsLockPreview.exe** $version`n`nSHA-256: ``$hash``" >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CapsLockPreview
+          path: CapsLockPreview.exe
+          if-no-files-found: error
+
+  # A version tag (for example v1.0.1) gets a draft release with the exe. Publishing the draft stays manual.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # create the draft release
+      id-token: write       # sign the build provenance
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: CapsLockPreview
+
+      - name: Check the tag matches the exe version
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$tag" ] && [ "$VERSION" != "$tag.0" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match the exe version $VERSION"
+            exit 1
+          fi
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: CapsLockPreview.exe
+
+      - name: Attach the exe to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" CapsLockPreview.exe --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" CapsLockPreview.exe --draft --repo "$GITHUB_REPOSITORY" \
+              --title "CapsLockPreview ${GITHUB_REF_NAME#v}" \
+              --notes "SHA-256 of \`CapsLockPreview.exe\`: \`$SHA256\`"
+          fi

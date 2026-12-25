@@ -1,0 +1,6 @@
+# Build output (published on the Releases page instead)
+*.exe
+
+# Local notes for Claude Code (contain device-specific details)
+CLAUDE.md
+.claude/
